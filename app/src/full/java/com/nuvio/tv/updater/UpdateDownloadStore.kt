@@ -38,7 +38,10 @@ class UpdateDownloadStore @Inject constructor(
         if (tag != update.tag) return null
         val file = File(path)
         val expectedSize = update.assetSizeBytes
-        return file.takeIf { it.exists() && (expectedSize == null || it.length() == expectedSize) }
+        return file.takeIf {
+            it.exists() && (expectedSize == null || it.length() == expectedSize) &&
+                runCatching { ApkInstaller.validateUpdate(context, it) }.isSuccess
+        }
     }
 
     /** Returns the downloaded APK when it is for a version newer than the installed one. */
@@ -56,9 +59,19 @@ class UpdateDownloadStore @Inject constructor(
         downloadedFileFor(update)?.let { return@withLock Result.success(it) }
         val destination = destinationFor(update)
         apkDownloader.download(update.assetUrl, destination, onProgress)
-            .onSuccess { file ->
+            .mapCatching { file ->
+                try {
+                    check(update.assetSizeBytes == null || file.length() == update.assetSizeBytes) {
+                        "The update download is incomplete."
+                    }
+                    ApkInstaller.validateUpdate(context, file)
+                } catch (error: Exception) {
+                    file.delete()
+                    throw error
+                }
                 updatesDir.listFiles()?.filter { it != file }?.forEach { it.delete() }
                 updatePreferences.setDownloadedUpdate(update.tag, file.absolutePath)
+                file
             }
     }
 

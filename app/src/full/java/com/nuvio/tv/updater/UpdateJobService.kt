@@ -9,6 +9,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.util.hasPendingJob
 import com.nuvio.tv.core.util.scheduleSafely
 import dagger.hilt.EntryPoint
@@ -49,6 +50,7 @@ class UpdateJobService : JobService() {
     private var jobScope: CoroutineScope? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
+        if (!AppFeaturePolicy.inAppUpdatesEnabled) return false
         val entryPoint = EntryPointAccessors.fromApplication(applicationContext, UpdateJobEntryPoint::class.java)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         jobScope = scope
@@ -110,7 +112,8 @@ class UpdateJobService : JobService() {
     companion object {
         /** Silent self-updates need Android 12+ and the "install unknown apps" permission. */
         fun canInstallSilently(context: Context): Boolean =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ApkInstaller.canRequestPackageInstalls(context)
+            AppFeaturePolicy.inAppUpdatesEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                ApkInstaller.canRequestPackageInstalls(context)
 
         fun schedulePeriodicCheck(context: Context) {
             val scheduler = context.jobScheduler()

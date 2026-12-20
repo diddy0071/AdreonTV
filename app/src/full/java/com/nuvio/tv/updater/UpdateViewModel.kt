@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.BuildConfig
+import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.R
 import com.nuvio.tv.updater.model.AppUpdate
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -82,13 +83,14 @@ class UpdateViewModel @Inject constructor(
             downloadStore.clearIfInstalled()
             consumeAutoInstalledUpdate()
             syncBackgroundJobs()
-            if (enabled && !BuildConfig.IS_DEBUG_BUILD) {
+            if (enabled && AppFeaturePolicy.inAppUpdatesEnabled) {
                 checkForUpdates(force = false, showNoUpdateFeedback = false)
             }
         }
     }
 
     fun checkForUpdates(force: Boolean, showNoUpdateFeedback: Boolean) {
+        if (!AppFeaturePolicy.inAppUpdatesEnabled) return
         if (!force && !_uiState.value.updateBannerEnabled) return
 
         updateCheckJob?.cancel()
@@ -365,7 +367,10 @@ class UpdateViewModel @Inject constructor(
 
     private fun launchSystemInstaller(apkFile: File) {
         runCatching { ApkInstaller.launchSystemInstaller(context, apkFile) }
-            .onFailure { error -> Log.w(TAG, "System installer failed", error) }
+            .onFailure { error ->
+                Log.w(TAG, "System installer failed", error)
+                _uiState.update { it.copy(errorMessage = error.message ?: "Unable to install the update.", showBanner = true) }
+            }
     }
 
     // Shows the "updated" banner once after the idle job installed a release, then forgets it.
@@ -411,7 +416,7 @@ class UpdateViewModel @Inject constructor(
 
     // Background checks run while the banner or automatic installs are on; the idle install job only with the latter.
     private fun syncBackgroundJobs() {
-        if (BuildConfig.IS_DEBUG_BUILD) return
+        if (!AppFeaturePolicy.inAppUpdatesEnabled) return
         val state = _uiState.value
         if (state.updateBannerEnabled || state.autoInstallEnabled) {
             UpdateJobService.schedulePeriodicCheck(context)

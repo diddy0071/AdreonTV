@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.content.pm.Signature
+import com.nuvio.tv.core.build.AppFeaturePolicy
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -12,6 +15,38 @@ import com.nuvio.tv.BuildConfig
 import java.io.File
 
 object ApkInstaller {
+
+    /** Refuse other apps, wrong signing keys, duplicate versions and downgrades before handing an APK to Android. */
+    @Suppress("DEPRECATION")
+    internal fun validateUpdate(context: Context, apkFile: File) {
+        check(AppFeaturePolicy.inAppUpdatesEnabled) { "Updates are disabled for this build." }
+        check(apkFile.isFile) { "The update file is missing." }
+        val manager = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val candidate = manager.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            ?: error("The downloaded update is not a valid APK.")
+        val installed = manager.getPackageInfo(context.packageName, flags)
+        check(candidate.packageName == context.packageName) { "This update is for a different app." }
+        fun version(info: PackageInfo): Long = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            info.versionCode.toLong()
+        }
+        fun signers(info: PackageInfo): Set<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.toSet().orEmpty()
+        } else {
+            info.signatures?.toSet().orEmpty()
+        }
+        check(version(candidate) > version(installed)) { "The update must be newer than the installed version." }
+        val installedSigners = signers(installed)
+        check(installedSigners.isNotEmpty() && signers(candidate) == installedSigners) {
+            "The update signing certificate does not match this app."
+        }
+    }
 
     /** Install sessions accept dex metadata from Android 9. */
     val supportsDexMetadata: Boolean
@@ -48,6 +83,7 @@ object ApkInstaller {
         background: Boolean,
         withDexMetadata: Boolean = true
     ) {
+        validateUpdate(context, apkFile)
         val packageInstaller = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -92,6 +128,7 @@ object ApkInstaller {
      * offers to open it again.
      */
     fun launchSystemInstaller(context: Context, apkFile: File) {
+        validateUpdate(context, apkFile)
         UpdateRelaunchReceiver.cancelReopen(context)
         val authority = "${BuildConfig.APPLICATION_ID}.fileprovider"
         val uri = FileProvider.getUriForFile(context, authority, apkFile)
