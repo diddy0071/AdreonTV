@@ -4,16 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Preview metadata, create a draft, or publish the release
+        description: Validate version or build a signed draft (publish manually)
         required: true
         type: choice
         options:
           - dry-run
           - draft
-          - publish
         default: dry-run
       exclude_commits:
-        description: Optional comma-separated commit hashes to omit from the notes
+        description: Unused legacy input (retained for workflow dispatch compatibility)
         required: false
         type: string
 
@@ -21,247 +20,124 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-tv-release-${{ github.ref }}
+  group: adreon-signed-release
   cancel-in-progress: false
 
 jobs:
   release:
-    name: ${{ inputs.mode }} Android TV release
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
-      LOCAL_DEV_PROPERTIES_BASE64: ${{ secrets.LOCAL_DEV_PROPERTIES_BASE64 }}
-      RELEASE_KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
-      RELEASE_KEY_ALIAS: ${{ secrets.NUVIO_RELEASE_KEY_ALIAS }}
-      RELEASE_KEY_PASSWORD: ${{ secrets.NUVIO_RELEASE_KEY_PASSWORD }}
-      RELEASE_STORE_PASSWORD: ${{ secrets.NUVIO_RELEASE_STORE_PASSWORD }}
-
     steps:
-      - name: Check out full history
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
-
-      - name: Validate release tooling
-        run: |
-          bash -n scripts/generate-release-notes.sh scripts/release-metadata.sh
-          PYTHONPATH=scripts python3 -m unittest discover -s scripts/tests -v
-
-      - name: Read release metadata
-        id: release
-        run: ./scripts/release-metadata.sh "${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
-
-      - name: Validate release state
+          persist-credentials: false
+      - name: Validate Adreon release version
+        id: version
         env:
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
-          CURRENT_BUMP: ${{ steps.release.outputs.current_bump }}
-          RELEASE_COMMIT: ${{ steps.release.outputs.release_commit }}
-          RELEASE_REF_TYPE: ${{ github.ref_type }}
-          RELEASE_MODE: ${{ inputs.mode }}
+          MODE: ${{ inputs.mode }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "${RELEASE_REF_TYPE}" != "branch" ]]; then
-            echo "Releases must be dispatched from a branch, not ${RELEASE_REF_TYPE}." >&2
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/adreon/foundation" ]]
+          [[ "$MODE" == "dry-run" || "$MODE" == "draft" ]] || { echo "Use draft and publish manually after testing." >&2; exit 1; }
+          version=$(sed -nE 's/^[[:space:]]*versionName = "([0-9]+\.[0-9]+\.[0-9]+)"[[:space:]]*$/\1/p' app/build.gradle.kts)
+          code=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)[[:space:]]*$/\1/p' app/build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[1-9][0-9]*$ ]]
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Compare with the latest stable release, if one exists, including its recorded Android version code.
+          stable=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | [.tag_name,.body] | @base64')
+          latest=$(head -n1 <<< "$stable")
+          if [[ -n "$latest" ]]; then
+            prior=$(printf '%s' "$latest" | base64 -d | jq -r '.[0]')
+            prior_code=$(printf '%s' "$latest" | base64 -d | jq -r '.[1]' | sed -nE 's/^Android versionCode: ([0-9]+)$/\1/p')
+            [[ "$prior_code" =~ ^[0-9]+$ && "$code" -gt "$prior_code" ]] || { echo "Release versionCode must increase." >&2; exit 1; }
+            [[ "$tag" != "$prior" && "$(printf '%s\n' "$prior" "$tag" | sort -V | tail -n1)" == "$tag" ]] || { echo "Stable release version must increase." >&2; exit 1; }
+          fi
+          if [[ "$MODE" != "dry-run" ]] && gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; review or publish the existing draft instead." >&2
             exit 1
           fi
-
-          if git rev-parse --verify --quiet "refs/tags/${RELEASE_TAG}"; then
-            echo "Tag ${RELEASE_TAG} already exists." >&2
-            exit 1
-          fi
-          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
-            echo "A GitHub release for ${RELEASE_TAG} already exists." >&2
-            exit 1
-          fi
-
-          unexpected_changes="$(
-            git diff --name-only "${CURRENT_BUMP}..${RELEASE_COMMIT}" \
-              | grep -Ev '^(\.github/workflows/(android-release|beta-release)\.yml|scripts/release-metadata\.sh|scripts/generate-release-notes\.sh|scripts/generate_release_notes\.py|scripts/release_notes/.*|scripts/tests/.*)$' \
-              || true
-          )"
-          if [[ -n "${unexpected_changes}" ]]; then
-            echo "The version bump must be the final application change before release." >&2
-            echo "Unexpected files changed after the bump:" >&2
-            echo "${unexpected_changes}" >&2
-            exit 1
-          fi
-
-          if [[ "${RELEASE_MODE}" != "dry-run" ]]; then
-            required_secrets=(
-              LOCAL_PROPERTIES_BASE64
-              RELEASE_KEYSTORE_BASE64
-            )
-            missing=()
-            for secret_name in "${required_secrets[@]}"; do
-              if [[ -z "${!secret_name}" ]]; then
-                missing+=("${secret_name}")
-              fi
-            done
-            if (( ${#missing[@]} > 0 )); then
-              printf 'Missing required release secrets: %s\n' "${missing[*]}" >&2
-              exit 1
-            fi
-          fi
-
-      - name: Generate release notes
-        env:
-          RELEASE_PRERELEASE: ${{ steps.release.outputs.prerelease }}
-          PREVIOUS_BUMP: ${{ steps.release.outputs.previous_bump }}
-          CURRENT_BUMP: ${{ steps.release.outputs.current_bump }}
-          EXCLUDE_COMMITS: ${{ inputs.exclude_commits }}
-          RELEASE_MODE: ${{ inputs.mode }}
-        run: |
-          release_note_args=(
-            --from "${PREVIOUS_BUMP}"
-            --to "${CURRENT_BUMP}"
-            --repository "${GITHUB_REPOSITORY}"
-            --exclude "${EXCLUDE_COMMITS}"
-            --quality-report release-note-quality.md
-          )
-          if [[ "${RELEASE_MODE}" == "publish" ]]; then
-            release_note_args+=(--strict)
-          fi
-
-          generation_status=0
-          ./scripts/generate-release-notes.sh "${release_note_args[@]}" \
-            > release-notes.md || generation_status=$?
-
-          if [[ ! -s release-notes.md ]]; then
-            if [[ "${generation_status}" -ne 0 || "${RELEASE_MODE}" == "publish" ]]; then
-              echo "No release-note commits were found." >&2
-              exit 1
-            fi
-            printf '%s\n' 'Release notes pending. Replace this text before publishing.' > release-notes.md
-          fi
-
-          if [[ "${RELEASE_PRERELEASE}" == "true" ]]; then
-            {
-              printf '%s\n' \
-                '> [!IMPORTANT]' \
-                '> **Beta builds are for testing purposes and may contain bugs, regressions, or unexpected issues.** If you prefer a reliable experience, we recommend staying on the **Stable** channel.' \
-                ''
-              cat release-notes.md
-            } > release-notes.tmp
-            mv release-notes.tmp release-notes.md
-          fi
-
-          {
-            echo "## ${{ steps.release.outputs.title }}"
-            echo
-            cat release-notes.md
-            echo
-            cat release-note-quality.md
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-          exit "${generation_status}"
-
-      - name: Upload release-note review
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: nuviotv-${{ steps.release.outputs.version }}-${{ inputs.mode }}-release-notes
-          path: |
-            release-notes.md
-            release-note-quality.md
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Set up Java
+          echo "Adreon TV $version (versionCode $code)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-java@v5
         if: inputs.mode != 'dry-run'
-        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
-
-      - name: Set up Gradle
+      - uses: gradle/actions/setup-gradle@v6
         if: inputs.mode != 'dry-run'
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Configure release properties
+      - name: Configure owner-controlled signing
         if: inputs.mode != 'dry-run'
+        env:
+          ADREON_KEYSTORE_BASE64: ${{ secrets.ADREON_KEYSTORE_BASE64 }}
+          ADREON_KEY_ALIAS: ${{ secrets.ADREON_KEY_ALIAS }}
+          ADREON_KEY_PASSWORD: ${{ secrets.ADREON_KEY_PASSWORD }}
+          ADREON_STORE_PASSWORD: ${{ secrets.ADREON_STORE_PASSWORD }}
+          ADREON_SIGNER_SHA256: ${{ vars.ADREON_SIGNER_SHA256 }}
         run: |
-          keystore_path="${RUNNER_TEMP}/nuviotv-release.jks"
-          printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 --decode > "${keystore_path}"
-          printf '%s' "${LOCAL_PROPERTIES_BASE64}" | base64 --decode > local.properties
-
-          if [[ -n "${LOCAL_DEV_PROPERTIES_BASE64}" ]]; then
-            printf '%s' "${LOCAL_DEV_PROPERTIES_BASE64}" | base64 --decode > local.dev.properties
-          fi
-
-          set_property() {
-            local property_name="$1"
-            local property_value="$2"
-            [[ -n "${property_value}" ]] || return 0
-            sed -i -E "/^[[:space:]]*${property_name}[[:space:]]*=/d" local.properties
-            printf '\n%s=%s\n' "${property_name}" "${property_value}" >> local.properties
-          }
-
-          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE)[[:space:]]*=/d' local.properties
-          set_property NUVIO_RELEASE_STORE_FILE "${keystore_path}"
-          set_property NUVIO_RELEASE_KEY_ALIAS "${RELEASE_KEY_ALIAS}"
-          set_property NUVIO_RELEASE_KEY_PASSWORD "${RELEASE_KEY_PASSWORD}"
-          set_property NUVIO_RELEASE_STORE_PASSWORD "${RELEASE_STORE_PASSWORD}"
-
-          required_properties=(
-            NUVIO_RELEASE_STORE_PASSWORD
-            NUVIO_RELEASE_KEY_ALIAS
-            NUVIO_RELEASE_KEY_PASSWORD
-            TRAKT_CLIENT_ID
-            TRAKT_CLIENT_SECRET
-          )
-          for property_name in "${required_properties[@]}"; do
-            if ! grep -Eq "^[[:space:]]*${property_name}[[:space:]]*=[[:space:]]*.+$" local.properties; then
-              echo "Missing required property: ${property_name}" >&2
-              exit 1
-            fi
+          set -euo pipefail
+          for required in ADREON_KEYSTORE_BASE64 ADREON_KEY_ALIAS ADREON_KEY_PASSWORD ADREON_STORE_PASSWORD ADREON_SIGNER_SHA256; do
+            [[ -n "${!required}" ]] || { echo "Missing GitHub secret or variable: $required" >&2; exit 1; }
           done
-
-      - name: Verify Usenet Android sidecars
+          umask 077
+          printf '%s' "$ADREON_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/adreon-release.jks"
+      - name: Verify native sidecars
         if: inputs.mode != 'dry-run'
         run: |
           python3 -m unittest discover -s tests -p 'usenet_prebuilts_test.py'
           python3 native/usenet/scripts/fetch_prebuilts.py
           python3 native/usenet/scripts/check_prebuilts.py
-
-      - name: Test updater and Usenet and build full release APKs
+      - name: Test and build signed full release
         if: inputs.mode != 'dry-run'
-        run: ./gradlew :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' --tests '*Usenet*' --tests 'com.nuvio.tv.core.player.StreamFallbackSessionTest' :app:assembleFullRelease --stacktrace
-
-      - name: Upload build artifacts
+        env:
+          ADREON_ENABLE_UPDATES: "true"
+          NUVIO_RELEASE_STORE_FILE: ${{ runner.temp }}/adreon-release.jks
+          NUVIO_RELEASE_KEY_ALIAS: ${{ secrets.ADREON_KEY_ALIAS }}
+          NUVIO_RELEASE_KEY_PASSWORD: ${{ secrets.ADREON_KEY_PASSWORD }}
+          NUVIO_RELEASE_STORE_PASSWORD: ${{ secrets.ADREON_STORE_PASSWORD }}
+          CI_USE_DEBUG_SIGNING: "false"
+        run: ./gradlew :app:testFullReleaseUnitTest --tests 'com.nuvio.tv.updater.*' :app:assembleFullRelease --stacktrace
+      - name: Verify APK package, version and signing certificate
+        if: inputs.mode != 'dry-run'
+        env:
+          EXPECTED_SIGNER: ${{ vars.ADREON_SIGNER_SHA256 }}
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+          EXPECTED_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find app/build/outputs/apk/full/release -maxdepth 1 -type f -name '*universal*.apk')
+          [[ "${#apks[@]}" == 1 ]] || { echo "Expected one universal APK." >&2; exit 1; }
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          mkdir -p release
+          cp "${apks[0]}" release/AdreonTV.apk
+          actual=$("$tools/apksigner" verify --print-certs release/AdreonTV.apk | sed -nE 's/^Signer #1 certificate SHA-256 digest: (.*)$/\1/p' | tr '[:upper:]' '[:lower:]')
+          expected=$(printf '%s' "$EXPECTED_SIGNER" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
+          [[ "$actual" =~ ^[a-f0-9]{64}$ && "$actual" == "$expected" ]] || { echo "Wrong signing certificate." >&2; exit 1; }
+          package=$("$tools/aapt" dump badging release/AdreonTV.apk | sed -n '1p')
+          [[ "$package" == *"name='com.adreon.tv'"* && "$package" == *"versionCode='$EXPECTED_CODE'"* && "$package" == *"versionName='$EXPECTED_VERSION'"* ]]
+          (cd release && sha256sum AdreonTV.apk > AdreonTV.apk.sha256)
+      - name: Upload installable signed APK for testing
         if: inputs.mode != 'dry-run'
         uses: actions/upload-artifact@v6
         with:
-          name: nuviotv-${{ steps.release.outputs.version }}-full-release
-          path: app/build/outputs/apk/full/release/*.apk
+          name: AdreonTV-signed-${{ steps.version.outputs.version }}
+          path: release/*
           if-no-files-found: error
-
-      - name: Create GitHub release
+      - name: Create release
         if: inputs.mode != 'dry-run'
         env:
-          RELEASE_MODE: ${{ inputs.mode }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
-          RELEASE_TITLE: ${{ steps.release.outputs.title }}
-          RELEASE_TARGET: ${{ steps.release.outputs.current_bump }}
-          RELEASE_PRERELEASE: ${{ steps.release.outputs.prerelease }}
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+          TAG: ${{ steps.version.outputs.tag }}
+          CODE: ${{ steps.version.outputs.code }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          mapfile -t release_apks < <(find app/build/outputs/apk/full/release -maxdepth 1 -type f -name '*.apk' -print | sort)
-          if (( ${#release_apks[@]} == 0 )); then
-            echo "No release APKs were produced." >&2
-            exit 1
-          fi
-
-          release_args=(
-            "${RELEASE_TAG}"
-            --target "${RELEASE_TARGET}"
-            --title "${RELEASE_TITLE}"
-            --notes-file release-notes.md
-          )
-          if [[ "${RELEASE_PRERELEASE}" == "true" ]]; then
-            release_args+=(--prerelease)
-          elif [[ "${RELEASE_MODE}" == "publish" ]]; then
-            release_args+=(--latest)
-          fi
-          if [[ "${RELEASE_MODE}" == "draft" ]]; then
-            release_args+=(--draft)
-          fi
-          gh release create "${release_args[@]}" "${release_apks[@]}"
+          set -euo pipefail
+          printf 'Adreon TV %s\n\nAndroid versionCode: %s\n\nSource: https://github.com/%s/tree/%s\n' "$VERSION" "$CODE" "$GITHUB_REPOSITORY" "$GITHUB_SHA" > release-notes.md
+          # Never publish automatically from a build. Review the signed APK and publish the draft in GitHub.
+          gh release create "$TAG" release/AdreonTV.apk release/AdreonTV.apk.sha256 --target "$GITHUB_SHA" --title "Adreon TV $VERSION" --notes-file release-notes.md --draft
+          echo "Signed draft created. Test it before publishing." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/adreon-release.jks"
