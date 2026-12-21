@@ -127,9 +127,11 @@ jobs:
           # Public certificate diagnostics only; never print private key or password.
           cert_output=$(LC_ALL=C "$tools/apksigner" verify --verbose --print-certs release/AdreonTV.apk)
           printf '%s\n' "$cert_output"
-          actual=$(printf '%s\n' "$cert_output" | sed -nE 's/^[[:space:]]*Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+)[[:space:]]*$/\1/p' | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          # SDK tools may label the same signer "Signer #1" or "V2 Signer".
+          # Require a single signer and a single distinct certificate across all reported schemes.
+          actual=$(printf '%s\n' "$cert_output" | sed -nE 's/^[[:space:]]*(V[0-9]+(\.[0-9]+)?[[:space:]]+)?Signer( #[0-9]+)?:?[[:space:]]+certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+)[[:space:]]*$/\4/p' | tr -d ':' | tr '[:upper:]' '[:lower:]' | sort -u)
           expected=$(printf '%s' "$EXPECTED_SIGNER" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
-          signer_count=$(printf '%s\n' "$cert_output" | grep -cE '^[[:space:]]*Signer #[0-9]+ certificate SHA-256 digest:' || true)
+          signer_count=$(printf '%s\n' "$cert_output" | sed -nE 's/^[[:space:]]*Number of signers:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p')
           if [[ "$signer_count" != 1 || ! "$actual" =~ ^[a-f0-9]{64}$ || "$actual" != "$expected" ]]; then
             printf 'APK certificate SHA-256: %s\nExpected certificate SHA-256: %s\n' "$actual" "$expected"
             echo "Wrong or unrecognized APK signing certificate." >&2
