@@ -36,3 +36,11 @@ Run Build Android TV Release on adreon/foundation, choose draft, then download t
 - App discovery uses scoped MAIN/LEANBACK_LAUNCHER and MAIN/LAUNCHER intent visibility, preferring TV entry points and deduplicating by package. Some sideloaded/phone apps may not work well with a TV remote. The Home activity refreshes installed apps on resume. System Home status is rechecked after the role prompt and on resume.
 - This is an MVP; pinned favorites, profile-specific launcher customization, feature tiles for future Live TV, and admin-only settings are future work. The TV OEM may lock Home selection or ignore the standard role request; do not bypass restrictions. Final approved pet brand art remains pending.
 - Device tests: preview without changing default, set Home with consent, deny/cancel the prompt, press Home from a third-party app, launch streaming and external apps, return from app and from system settings, switch back to original launcher, test D-pad and large text, cold boot and OS/app update, verify Play Store flavor does not offer Home. Test only on a non-critical TV until signed releases and rollback are verified.
+
+## Permanent Downloader installation link
+
+- Downloader app code: **7476999**
+- Short URL: https://aftv.news/7476999
+- Code information page: https://aftv.news/7476999+
+- Destination: https://github.com/diddy0071/AdreonTV/releases/latest/download/AdreonTV.apk
+- Code was created by the project owner and supplied in a screenshot of the AFTVnews URL Shortener. The code is assigned, but the destination will serve an APK only once a stable release containing the signed universal `AdreonTV.apk` asset is published. Retain the exact asset filename across releases. Do not use this shortcut for development builds; future installed releases use the in-app updater.
