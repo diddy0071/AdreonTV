@@ -27,9 +27,13 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      # Match the proven debug checkout: upstream contains an orphan gitlink without .gitmodules.
+      - uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          submodules: false
+          persist-credentials: true
+      - name: Remove checkout credentials before building
+        run: git config --local --unset-all http.https://github.com/.extraheader || true
       - name: Validate Adreon release version
         id: version
         env:
