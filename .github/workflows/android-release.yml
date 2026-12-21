@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Validate version or build a signed draft (publish manually)
+        description: Validate signing and version or build a signed draft (publish manually)
         required: true
         type: choice
         options:
@@ -65,14 +65,12 @@ jobs:
           fi
           echo "Adreon TV $version (versionCode $code)" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-java@v5
-        if: inputs.mode != 'dry-run'
         with:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
         if: inputs.mode != 'dry-run'
       - name: Configure owner-controlled signing
-        if: inputs.mode != 'dry-run'
         env:
           ADREON_KEYSTORE_BASE64: ${{ secrets.ADREON_KEYSTORE_BASE64 }}
           ADREON_KEY_ALIAS: ${{ secrets.ADREON_KEY_ALIAS }}
@@ -86,6 +84,17 @@ jobs:
           done
           umask 077
           printf '%s' "$ADREON_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/adreon-release.jks"
+          # Check the public certificate directly from the owner keystore before the expensive build.
+          keytool -exportcert -keystore "$RUNNER_TEMP/adreon-release.jks" \
+            -alias "$ADREON_KEY_ALIAS" -storepass:env ADREON_STORE_PASSWORD > "$RUNNER_TEMP/adreon-signing-cert.der"
+          key_digest=$(sha256sum "$RUNNER_TEMP/adreon-signing-cert.der" | awk '{print $1}')
+          expected=$(printf '%s' "$ADREON_SIGNER_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          if [[ ! "$expected" =~ ^[a-f0-9]{64}$ || "$key_digest" != "$expected" ]]; then
+            printf 'Keystore certificate SHA-256: %s\nConfigured public fingerprint: %s\n' "$key_digest" "$expected"
+            echo "Keystore and configured certificate fingerprint do not match. Verify against the original local signing key." >&2
+            exit 1
+          fi
+          echo "Owner keystore certificate verified: $key_digest"
       - name: Verify native sidecars
         if: inputs.mode != 'dry-run'
         run: |
@@ -115,11 +124,20 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p release
           cp "${apks[0]}" release/AdreonTV.apk
-          actual=$("$tools/apksigner" verify --print-certs release/AdreonTV.apk | sed -nE 's/^Signer #1 certificate SHA-256 digest: (.*)$/\1/p' | tr '[:upper:]' '[:lower:]')
-          expected=$(printf '%s' "$EXPECTED_SIGNER" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')
-          [[ "$actual" =~ ^[a-f0-9]{64}$ && "$actual" == "$expected" ]] || { echo "Wrong signing certificate." >&2; exit 1; }
+          # Public certificate diagnostics only; never print private key or password.
+          cert_output=$(LC_ALL=C "$tools/apksigner" verify --verbose --print-certs release/AdreonTV.apk)
+          printf '%s\n' "$cert_output"
+          actual=$(printf '%s\n' "$cert_output" | sed -nE 's/^[[:space:]]*Signer #1 certificate SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+)[[:space:]]*$/\1/p' | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          expected=$(printf '%s' "$EXPECTED_SIGNER" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          signer_count=$(printf '%s\n' "$cert_output" | grep -cE '^[[:space:]]*Signer #[0-9]+ certificate SHA-256 digest:' || true)
+          if [[ "$signer_count" != 1 || ! "$actual" =~ ^[a-f0-9]{64}$ || "$actual" != "$expected" ]]; then
+            printf 'APK certificate SHA-256: %s\nExpected certificate SHA-256: %s\n' "$actual" "$expected"
+            echo "Wrong or unrecognized APK signing certificate." >&2
+            exit 1
+          fi
           package=$("$tools/aapt" dump badging release/AdreonTV.apk | sed -n '1p')
-          [[ "$package" == *"name='com.adreon.tv'"* && "$package" == *"versionCode='$EXPECTED_CODE'"* && "$package" == *"versionName='$EXPECTED_VERSION'"* ]]
+          printf '%s\n' "$package"
+          [[ "$package" == *"name='com.adreon.tv'"* && "$package" == *"versionCode='$EXPECTED_CODE'"* && "$package" == *"versionName='$EXPECTED_VERSION'"* ]] || { echo "Unexpected package identity or version." >&2; exit 1; }
           (cd release && sha256sum AdreonTV.apk > AdreonTV.apk.sha256)
       - name: Upload installable signed APK for testing
         if: inputs.mode != 'dry-run'
@@ -144,4 +162,4 @@ jobs:
           echo "Signed draft created. Test it before publishing." >> "$GITHUB_STEP_SUMMARY"
       - name: Remove signing material
         if: always()
-        run: rm -f "$RUNNER_TEMP/adreon-release.jks"
+        run: rm -f "$RUNNER_TEMP/adreon-release.jks" "$RUNNER_TEMP/adreon-signing-cert.der"
