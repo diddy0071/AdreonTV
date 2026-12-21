@@ -87,6 +87,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
@@ -94,6 +95,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ExperimentalTvMaterial3Api
+import android.content.Intent
+import android.widget.Toast
+import com.nuvio.tv.launcher.AdreonHomeActivity
 import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.core.build.AppFeaturePolicy
@@ -880,14 +884,12 @@ private fun SettingsDetailPane(
     onNavigateToWatchParty: () -> Unit
 ) {
     when (selectedCategory) {
-        SettingsCategory.EXPERIENCE -> EssentialAdvancedSettingsContent(
-            experienceModeViewModel = experienceModeViewModel,
-            initialFocusRequester = if (allowDetailAutofocus) {
-                contentFocusRequesters[SettingsCategory.EXPERIENCE]
-            } else {
-                null
-            }
-        )
+        SettingsCategory.EXPERIENCE -> AdreonLauncherSettingsSlot {
+            EssentialAdvancedSettingsContent(
+                experienceModeViewModel = experienceModeViewModel,
+                initialFocusRequester = if (allowDetailAutofocus) contentFocusRequesters[SettingsCategory.EXPERIENCE] else null
+            )
+        }
         SettingsCategory.PROFILES -> ProfileSettingsContent(
             onManageProfiles = onNavigateToManageProfiles,
             initialFocusRequester = if (allowDetailAutofocus) {
@@ -936,24 +938,18 @@ private fun SettingsDetailPane(
                 }
             )
         }
-        SettingsCategory.ADVANCED -> if (isEssentialMode) {
-            EssentialAdvancedSettingsContent(
-                experienceModeViewModel = experienceModeViewModel,
-                initialFocusRequester = if (allowDetailAutofocus) {
-                    contentFocusRequesters[SettingsCategory.ADVANCED]
-                } else {
-                    null
-                }
-            )
-        } else {
-            AdvancedSettingsContent(
-                initialFocusRequester = if (allowDetailAutofocus) {
-                    contentFocusRequesters[SettingsCategory.ADVANCED]
-                } else {
-                    null
-                },
-                experienceModeViewModel = experienceModeViewModel
-            )
+        SettingsCategory.ADVANCED -> AdreonLauncherSettingsSlot {
+            if (isEssentialMode) {
+                EssentialAdvancedSettingsContent(
+                    experienceModeViewModel = experienceModeViewModel,
+                    initialFocusRequester = if (allowDetailAutofocus) contentFocusRequesters[SettingsCategory.ADVANCED] else null
+                )
+            } else {
+                AdvancedSettingsContent(
+                    initialFocusRequester = if (allowDetailAutofocus) contentFocusRequesters[SettingsCategory.ADVANCED] else null,
+                    experienceModeViewModel = experienceModeViewModel
+                )
+            }
         }
         SettingsCategory.INTEGRATION -> IntegrationSettingsContent(
             selectedSection = integrationSection,
@@ -1011,6 +1007,35 @@ private fun SettingsDetailPane(
             }
         )
         SettingsCategory.DEBUG -> DebugSettingsContent()
+    }
+}
+
+@Composable
+private fun AdreonLauncherSettingsSlot(content: @Composable () -> Unit) {
+    if (!BuildConfig.FEATURE_ADREON_LAUNCHER_ENABLED) {
+        content()
+        return
+    }
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+    ) {
+        SettingsGroupCard(modifier = Modifier.fillMaxWidth()) {
+            SettingsActionRow(
+                title = stringResource(R.string.adreon_launcher_title),
+                subtitle = stringResource(R.string.adreon_launcher_settings_subtitle),
+                value = stringResource(R.string.adreon_launcher_open),
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(context, AdreonHomeActivity::class.java))
+                    }.onFailure {
+                        Toast.makeText(context, R.string.adreon_launcher_open_failed, Toast.LENGTH_LONG).show()
+                    }
+                }
+            )
+        }
+        Box(modifier = Modifier.weight(1f)) { content() }
     }
 }
 

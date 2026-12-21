@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adreon_launcher_title">Adreon TV Home</string>
+    <string name="adreon_launcher_settings_subtitle">Open the TV home screen or choose Adreon as your default launcher.</string>
+    <string name="adreon_launcher_open">Open</string>
+    <string name="adreon_launcher_open_failed">Unable to open this app or screen.</string>
+    <string name="adreon_launcher_default_active">Adreon TV is your default Home launcher.</string>
+    <string name="adreon_launcher_preview">Preview mode. Choose Make default to use Adreon when you press Home.</string>
+    <string name="adreon_launcher_streaming">Watch Adreon TV</string>
+    <string name="adreon_launcher_change_default">Change default</string>
+    <string name="adreon_launcher_make_default">Make default</string>
+    <string name="adreon_launcher_tv_settings">TV settings</string>
+    <string name="adreon_launcher_apps">Your apps</string>
+    <string name="adreon_launcher_loading">Loading apps…</string>
+    <string name="adreon_launcher_no_apps">No other launchable apps were found.</string>
+    <string name="adreon_launcher_default_unavailable">This TV does not provide a Home selection screen.</string>
+    <string name="adreon_launcher_find_default">Look for Default apps or Home app in TV settings. Some TVs do not allow a different launcher.</string>
+</resources>
