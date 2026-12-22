@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="adreon_local_welcome">Welcome to Adreon TV</string>
+    <string name="adreon_local_account">Adreon TV — Local account mode</string>
+    <string name="adreon_local_tagline">A simple app, for my family.</string>
+    <string name="adreon_local_description">No account is required. Your profiles, preferences and viewing history can remain on this TV. Cloud account sign-in and QR pairing are not configured.</string>
+    <string name="adreon_local_server_hint">To connect a compatible server you manage, open Server options. Otherwise, continue without an account.</string>
+    <string name="adreon_local_continue">Continue without an account</string>
+    <string name="adreon_local_backend_unavailable">QR sign-in is unavailable until a compatible account server is configured.</string>
+</resources>

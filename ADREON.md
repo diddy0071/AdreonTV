@@ -44,3 +44,7 @@ Run Build Android TV Release on adreon/foundation, choose draft, then download t
 - Code information page: https://aftv.news/7476999+
 - Destination: https://github.com/diddy0071/AdreonTV/releases/latest/download/AdreonTV.apk
 - Code was created by the project owner and supplied in a screenshot of the AFTVnews URL Shortener. The code is assigned, but the destination will serve an APK only once a stable release containing the signed universal `AdreonTV.apk` asset is published. Retain the exact asset filename across releases. Do not use this shortcut for development builds; future installed releases use the in-app updater.
+
+## 0.1.2 — Local-first setup
+
+The initial signed build had no Adreon-owned Supabase backend or device-login service. Inherited QR login needs a real server-generated, expiring session and a verification URL, so it could not generate a valid QR code. An unconfigured build now shows a local-first welcome with Continue without an account, not a broken sign-in prompt. The optional compatible custom server menu remains accessible, and supported configured remote sign-in modes remain intact. Continuing locally does not call destructive sign-out. Account cloud sync and real Adreon QR pairing remain future work requiring a separately deployed and authorized account service. Test fresh onboarding, local profile selection, resume after restart, optional server settings, and upgrade from v0.1.1 without deleting local data.

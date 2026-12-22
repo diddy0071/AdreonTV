@@ -93,11 +93,19 @@ fun AuthQrSignInScreen(
     viewModel: AccountViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    if (!viewModel.remoteAccountAvailable && uiState.authState !is AuthState.FullAccount) {
+        AdreonLocalAccountScreen(
+            isOnboarding = onContinue != null,
+            onContinue = onContinue ?: onBackPress,
+            onBackPress = onBackPress
+        )
+        return
+    }
     val fullAccount = uiState.authState as? AuthState.FullAccount
     val isSignedIn = fullAccount != null
     val isOnboardingMode = onContinue != null
     val useEmailLogin = viewModel.usesEmailPasswordLogin
-    val useQrLogin = !useEmailLogin
+    val useQrLogin = viewModel.supportsQrLogin && !useEmailLogin
     val isApproved = remember(uiState.qrLoginStatus) {
         uiState.qrLoginStatus?.contains("approved", ignoreCase = true) == true
     }
@@ -114,9 +122,7 @@ fun AuthQrSignInScreen(
 
     fun continueFromAuthScreen() {
         exitRequested = true
-        if (onContinue != null && !isSignedIn) {
-            viewModel.signOut()
-        }
+        // Continuing locally must not invoke sign-out, which clears local account data.
         viewModel.clearQrLoginSession()
         if (onContinue != null) {
             onContinue()
@@ -250,6 +256,77 @@ fun AuthQrSignInScreen(
             onDismiss = { showSignOutConfirmation = false }
         )
     }
+}
+
+@Composable
+private fun AdreonLocalAccountScreen(
+    isOnboarding: Boolean,
+    onContinue: () -> Unit,
+    onBackPress: () -> Unit
+) {
+    val continueFocus = remember { FocusRequester() }
+    BackHandler(onBack = onBackPress)
+    Box(
+        modifier = Modifier.fillMaxSize().background(Color(0xFF101014)).padding(32.dp)
+    ) {
+        Column(
+            modifier = Modifier.align(Alignment.Center).widthIn(max = 620.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            Text(
+                text = stringResource(if (isOnboarding) R.string.adreon_local_welcome else R.string.adreon_local_account),
+                color = AuthTextPrimary,
+                fontSize = 38.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = stringResource(R.string.adreon_local_tagline),
+                color = Color(0xFFD8C7FF),
+                fontSize = 20.sp,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = stringResource(R.string.adreon_local_description),
+                color = Color(0xFFD4D0DE),
+                fontSize = 19.sp,
+                lineHeight = 28.sp,
+                textAlign = TextAlign.Center
+            )
+            if (BuildConfig.FEATURE_CUSTOM_SERVER_CONNECTIONS_ENABLED) {
+                Text(
+                    text = stringResource(R.string.adreon_local_server_hint),
+                    color = Color(0xFFD4D0DE),
+                    fontSize = 16.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onContinue,
+                modifier = Modifier.focusRequester(continueFocus),
+                colors = ButtonDefaults.colors(
+                    containerColor = Color(0xFF332B43),
+                    focusedContainerColor = Color(0xFFD8C7FF),
+                    contentColor = Color.White,
+                    focusedContentColor = Color(0xFF171023)
+                )
+            ) {
+                Text(
+                    text = stringResource(if (isOnboarding) R.string.adreon_local_continue else R.string.auth_qr_back),
+                    fontSize = 20.sp
+                )
+            }
+        }
+        if (BuildConfig.FEATURE_CUSTOM_SERVER_CONNECTIONS_ENABLED) {
+            ServerOptionsMenuHost(
+                viewModel = hiltViewModel(),
+                modifier = Modifier.align(Alignment.TopStart)
+            )
+        }
+    }
+    LaunchedEffect(Unit) { continueFocus.requestFocusAfterFrames(frames = 3) }
 }
 
 @Composable

@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.BuildConfig
 import com.nuvio.tv.R
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.logging.bodySnippetForLog
@@ -90,8 +91,23 @@ class AccountViewModel @Inject constructor(
     private var qrLoginPollAttempt: Int = 0
     private var qrLoginExchangeInFlight: Boolean = false
 
+    // A shipped build without its own account backend must remain local-first.
+    // Do not treat SDK placeholder URLs or the inherited default web links as a configured server.
+    private val hasConfiguredAccountBackend: Boolean
+        get() = serverConfiguration.backendUrl.isNotBlank() &&
+            serverConfiguration.publishableKey.isNotBlank() &&
+            (serverConfiguration.isCustom ||
+                (BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.SUPABASE_ANON_KEY.isNotBlank()))
+
     val usesEmailPasswordLogin: Boolean
-        get() = serverConfiguration.isCustom && serverConfiguration.capabilities.emailPasswordAuth
+        get() = hasConfiguredAccountBackend && serverConfiguration.isCustom &&
+            serverConfiguration.capabilities.emailPasswordAuth
+
+    val supportsQrLogin: Boolean
+        get() = hasConfiguredAccountBackend && serverConfiguration.capabilities.tvLogin
+
+    val remoteAccountAvailable: Boolean
+        get() = usesEmailPasswordLogin || supportsQrLogin
 
     init {
         observeAuthState()
@@ -268,6 +284,10 @@ class AccountViewModel @Inject constructor(
     }
 
     fun startQrLogin() {
+        if (!supportsQrLogin) {
+            _uiState.update { it.copy(isLoading = false, error = context.getString(R.string.adreon_local_backend_unavailable)) }
+            return
+        }
         viewModelScope.launch {
             val traceId = qrLoginTraceCounter.incrementAndGet()
             val startedAtMs = SystemClock.elapsedRealtime()
