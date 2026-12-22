@@ -55,7 +55,19 @@ jobs:
           latest=$(head -n1 <<< "$stable")
           if [[ -n "$latest" ]]; then
             prior=$(printf '%s' "$latest" | base64 -d | jq -r '.[0]')
-            prior_code=$(printf '%s' "$latest" | base64 -d | jq -r '.[1]' | sed -nE 's/^Android versionCode: ([0-9]+)$/\1/p')
+            # GitHub's web editor may add CRLF or remove the generated metadata line.
+            prior_code=$(printf '%s' "$latest" | base64 -d | jq -r '.[1] // ""' | tr -d '\r' | sed -nE 's/^[[:space:]]*Android versionCode:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p')
+            if [[ ! "$prior_code" =~ ^[0-9]+$ ]]; then
+              echo "Published release notes lack a valid versionCode; inspecting the actual previous APK."
+              prior_dir=$(mktemp -d "$RUNNER_TEMP/adreon-prior-XXXXXX")
+              gh release download "$prior" --repo "$GITHUB_REPOSITORY" --pattern AdreonTV.apk --dir "$prior_dir"
+              tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+              prior_package=$("$tools/aapt" dump badging "$prior_dir/AdreonTV.apk" | sed -n '1p')
+              rm -rf "$prior_dir"
+              [[ "$prior_package" == *"name='com.adreon.tv'"* ]] || { echo "Previous release has an unexpected application ID." >&2; exit 1; }
+              prior_code=$(printf '%s\n' "$prior_package" | sed -nE "s/.*versionCode='([0-9]+)'.*/\1/p")
+            fi
+            printf 'Previous release %s (versionCode %s); requested release %s (versionCode %s)\n' "$prior" "$prior_code" "$tag" "$code"
             [[ "$prior_code" =~ ^[0-9]+$ && "$code" -gt "$prior_code" ]] || { echo "Release versionCode must increase." >&2; exit 1; }
             [[ "$tag" != "$prior" && "$(printf '%s\n' "$prior" "$tag" | sort -V | tail -n1)" == "$tag" ]] || { echo "Stable release version must increase." >&2; exit 1; }
           fi
