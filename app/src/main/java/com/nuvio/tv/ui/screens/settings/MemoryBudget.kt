@@ -2,6 +2,7 @@ package com.nuvio.tv.ui.screens.settings
 
 import android.content.Context
 import android.util.Log
+import com.nuvio.tv.core.device.AdreonDevicePolicy
 import androidx.media3.common.util.UnstableApi
 import com.nuvio.tv.data.local.BufferSettings
 import com.nuvio.tv.data.local.PlayerSettings
@@ -114,7 +115,8 @@ object MemoryBudget {
 
     internal fun snapshotFor(maxHeapMb: Long, physicalRamBytes: Long): Snapshot {
         val heapMb = budgetHeapMb(maxHeapMb, physicalRamBytes)
-        val lowRamTier = heapMb < HIGH_HEAP_THRESHOLD_MB
+        val lowRamTier = heapMb < HIGH_HEAP_THRESHOLD_MB ||
+            AdreonDevicePolicy.forPhysicalRam(physicalRamBytes).constrained
         // Pre-cap ratio budget, before the low-RAM reserve trims it below.
         val rawBudgetMb = (heapMb * (if (lowRamTier) LOW_HEAP_RATIO else HIGH_HEAP_RATIO)).toInt()
         // The flat reserve collapses the budget on small heaps, so hold a floor that still leaves

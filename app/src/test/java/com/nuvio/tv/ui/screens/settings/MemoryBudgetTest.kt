@@ -8,6 +8,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MemoryBudgetTest {
+    @Test
+    fun physicalRamConstrainsLargeReportedHeap() {
+        val snapshot = MemoryBudget.snapshotFor(512L, 2048L * 1024L * 1024L)
+        assertEquals(true, snapshot.isLowRamTier)
+        assertEquals(16, snapshot.tierMaxChunkMb)
+    }
+
 
     @Test
     fun testTotalUsageMb() {

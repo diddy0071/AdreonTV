@@ -48,3 +48,12 @@ Run Build Android TV Release on adreon/foundation, choose draft, then download t
 ## 0.1.2 — Local-first setup
 
 The initial signed build had no Adreon-owned Supabase backend or device-login service. Inherited QR login needs a real server-generated, expiring session and a verification URL, so it could not generate a valid QR code. An unconfigured build now shows a local-first welcome with Continue without an account, not a broken sign-in prompt. The optional compatible custom server menu remains accessible, and supported configured remote sign-in modes remain intact. Continuing locally does not call destructive sign-out. Account cloud sync and real Adreon QR pairing remain future work requiring a separately deployed and authorized account service. Test fresh onboarding, local profile selection, resume after restart, optional server settings, and upgrade from v0.1.1 without deleting local data.
+
+
+## v0.2.0 (versionCode 5) — Branding and Phase 1 start
+
+- Owner-approved five-pet artwork is bundled locally. The app icon, TV banner, native launch splash, in-app loading splash, wordmark and default profile selector background use the original artwork. Custom assigned profile backgrounds remain supported. The old Nuvio Lottie intro is no longer launched; the Android splash and existing loading overlay are retained. Theme choices are preserved; brand artwork is consistent across theme aliases.
+- Added reusable physical-RAM policy; conservative allocation on unknown/small devices, reduced image decode parallelism and cache share, and physical-memory-aware playback buffer chunk budget. Existing catalog prefetch/deduplication and update channels are retained. No selected features removed. Independent edition packaging, new catalog caching and other Phase 1 features are pending.
+- Test signed install over 0.1.2, native/icon/banner (all themes), first startup, profile picker/pin/navigation, custom profile background, playback and updater. Compare resource use on constrained TV hardware. Publish only after review.
+
+- Removed inherited hardcoded signing password defaults. CI and owner-signed releases continue to use the existing secret environment variables; no signing identity or secret values changed.
