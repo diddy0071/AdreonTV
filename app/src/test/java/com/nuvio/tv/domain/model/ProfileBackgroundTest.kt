@@ -56,6 +56,28 @@ class ProfileBackgroundTest {
         assertNull(resolveProfileBackgroundSelection(profile, CosmeticEntitlements.None))
     }
 
+    @Test
+    fun localImageDoesNotRequireMembership() {
+        val local = "file:///data/user/0/adreon/files/photo.image"
+        assertEquals(
+            ProfileBackgroundSelection.Custom(local),
+            resolveProfileBackgroundSelection(profile(id = 1, backgroundId = "jade"), CosmeticEntitlements.None, local)
+        )
+    }
+
+    @Test
+    fun localImageOverridesRemoteSelectionAndResetRestoresIt() {
+        val local = "file:///data/user/0/adreon/files/photo.image"
+        val profile = profile(id = 1, backgroundId = "jade")
+        assertEquals(ProfileBackgroundSelection.Custom(local), resolveProfileBackgroundSelection(profile, backgroundAccess, local))
+        assertEquals(ProfileBackgroundSelection.Catalog("jade"), resolveProfileBackgroundSelection(profile, backgroundAccess))
+    }
+
+    @Test
+    fun remoteUrlDoesNotBypassMembershipViaLocalArgument() {
+        assertNull(resolveProfileBackgroundSelection(profile(id = 1), CosmeticEntitlements.None, "https://example.com/photo.jpg"))
+    }
+
     private fun profile(
         id: Int,
         backgroundId: String? = null,

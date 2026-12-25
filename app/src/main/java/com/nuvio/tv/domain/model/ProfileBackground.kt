@@ -7,9 +7,15 @@ sealed interface ProfileBackgroundSelection {
 
 fun resolveProfileBackgroundSelection(
     profile: UserProfile?,
-    entitlements: CosmeticEntitlements
+    entitlements: CosmeticEntitlements,
+    localBackgroundUrl: String? = null
 ): ProfileBackgroundSelection? {
-    if (profile == null || !entitlements.includes(CosmeticEntitlement.PROFILE_BACKGROUNDS)) {
+    if (profile == null) return null
+    // Only device-local imported files bypass the remote catalog entitlement.
+    localBackgroundUrl?.takeIf { it.startsWith("file://") }?.let {
+        return ProfileBackgroundSelection.Custom(it)
+    }
+    if (!entitlements.includes(CosmeticEntitlement.PROFILE_BACKGROUNDS)) {
         return null
     }
     profile.profileBackgroundUrl?.trim()?.takeIf { it.isNotEmpty() }?.let {

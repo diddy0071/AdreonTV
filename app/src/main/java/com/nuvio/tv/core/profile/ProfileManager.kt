@@ -192,6 +192,7 @@ class ProfileManager internal constructor(
         if (id == 1) return@withContext
         // Credential stores write synchronously (e.g. SharedPreferences.commit()).
         credentialStores.forEach { store -> store.removeProfile(id) }
+        runCatching { LocalProfileBackgrounds.clear(context, id) }
         deleteProfileDataAsync(id)
     }
 

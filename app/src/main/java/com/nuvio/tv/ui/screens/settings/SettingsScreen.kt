@@ -1028,7 +1028,8 @@ private fun AdreonLauncherSettingsSlot(content: @Composable () -> Unit) {
                 value = stringResource(R.string.adreon_launcher_open),
                 onClick = {
                     runCatching {
-                        context.startActivity(Intent(context, AdreonHomeActivity::class.java))
+                        context.startActivity(Intent(context, AdreonHomeActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     }.onFailure {
                         Toast.makeText(context, R.string.adreon_launcher_open_failed, Toast.LENGTH_LONG).show()
                     }

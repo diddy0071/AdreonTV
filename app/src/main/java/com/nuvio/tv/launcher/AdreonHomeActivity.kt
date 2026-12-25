@@ -6,6 +6,10 @@ import android.app.role.RoleManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.LauncherApps
+import android.os.Process
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.CancellationException
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -76,6 +80,9 @@ class AdreonHomeActivity : ComponentActivity() {
 
     private val homeRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         refreshDefaultHome()
+        if (!isDefaultHome) {
+            Toast.makeText(this, R.string.adreon_launcher_not_selected, Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,27 +106,22 @@ class AdreonHomeActivity : ComponentActivity() {
     }
 
     private fun refreshDefaultHome() {
-        val resolvedHome = packageManager.resolveActivity(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-            PackageManager.MATCH_DEFAULT_ONLY
-        )?.activityInfo
-        val roleHeld = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching {
-                val manager = getSystemService(RoleManager::class.java)
-                manager != null && manager.isRoleAvailable(RoleManager.ROLE_HOME) &&
-                    manager.isRoleHeld(RoleManager.ROLE_HOME)
-            }.getOrDefault(false)
-        } else {
-            false
-        }
-        isDefaultHome = roleHeld || resolvedHome?.packageName == packageName
+        val resolvedHome = runCatching {
+            packageManager.resolveActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                PackageManager.MATCH_DEFAULT_ONLY
+            )?.activityInfo
+        }.getOrNull()
+        isDefaultHome = resolvedHome?.packageName == packageName &&
+            resolvedHome?.name == AdreonHomeActivity::class.java.name
     }
 
     private fun chooseDefaultHome() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !isDefaultHome) {
             val requested = runCatching {
                 val manager = getSystemService(RoleManager::class.java)
-                if (manager != null && manager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                if (manager != null && manager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                    !manager.isRoleHeld(RoleManager.ROLE_HOME)) {
                     homeRequest.launch(manager.createRequestRoleIntent(RoleManager.ROLE_HOME))
                     true
                 } else {
@@ -171,8 +173,15 @@ class AdreonHomeActivity : ComponentActivity() {
         appLoadJob?.cancel()
         appLoadJob = lifecycleScope.launch {
             isLoading = true
-            apps = withContext(Dispatchers.IO) { loadApps() }
-            isLoading = false
+            try {
+                apps = withContext(Dispatchers.IO) { loadApps() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep the previous app list if the package manager is temporarily unavailable.
+            } finally {
+                isLoading = false
+            }
         }
     }
 
@@ -199,6 +208,18 @@ class AdreonHomeActivity : ComponentActivity() {
                 )
             }
         }
+        // OEM launchers may expose additional activities through LauncherApps.
+        val launcherApps = getSystemService(LauncherApps::class.java)
+        val additional = runCatching { launcherApps?.getActivityList(null, Process.myUserHandle()).orEmpty() }
+            .getOrDefault(emptyList())
+        for (info in additional) {
+            val component = info.componentName
+            if (component.packageName == packageName || component.packageName in byPackage) continue
+            val label = runCatching { info.label.toString() }.getOrDefault(component.packageName)
+                .ifBlank { component.packageName }
+            val icon = runCatching { info.getIcon(0).toBitmap(72, 72).asImageBitmap() }.getOrNull()
+            byPackage[component.packageName] = TvApp(component, label, Intent.CATEGORY_LAUNCHER, icon)
+        }
         return byPackage.values.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
     }
 
@@ -206,7 +227,10 @@ class AdreonHomeActivity : ComponentActivity() {
     @Composable
     private fun HomeContent() {
         val firstFocus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { firstFocus.requestFocus() }
+        LaunchedEffect(Unit) {
+            repeat(2) { withFrameNanos { } }
+            runCatching { firstFocus.requestFocus() }
+        }
         Column(
             modifier = Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
@@ -244,6 +268,9 @@ class AdreonHomeActivity : ComponentActivity() {
                     stringResource(if (isLoading) R.string.adreon_launcher_loading else R.string.adreon_launcher_no_apps),
                     color = MaterialTheme.colorScheme.onBackground
                 )
+                if (!isLoading) {
+                    Button(onClick = ::refreshApps) { Text(stringResource(R.string.adreon_launcher_refresh)) }
+                }
             }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(160.dp),

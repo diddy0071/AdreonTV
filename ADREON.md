@@ -57,3 +57,12 @@ The initial signed build had no Adreon-owned Supabase backend or device-login se
 - Test signed install over 0.1.2, native/icon/banner (all themes), first startup, profile picker/pin/navigation, custom profile background, playback and updater. Compare resource use on constrained TV hardware. Publish only after review.
 
 - Removed inherited hardcoded signing password defaults. CI and owner-signed releases continue to use the existing secret environment variables; no signing identity or secret values changed.
+
+
+## v0.2.1 (versionCode 6) — Build 5 device-test corrections
+
+- Repackaged the approved wordmark from a wider crop with safe margins, for every theme.
+- Long-press a profile, then choose Profile background. Choose a local image or restore the original background. Images are validated and copied into private app storage (24 MB, at most 8192 pixels per side and 32 MP). A system document/image picker must be available. No membership or cloud service is needed; existing assigned catalog backgrounds, membership checks and profile sync are unchanged. Local images take precedence on this device and are removed when the profile is deleted. 
+- Home preview opens in its own Android task. The default status now reflects the actual HOME activity resolved by Android, not simply the Home role. If the role is already held but the system still resolves another launcher, open the platform Home settings. App discovery supplements package-manager queries with LauncherApps; empty lists offer a retry. Guard first focus. No manufacturer launcher is disabled.
+- NVIDIA Shield Pro regression: open Home preview; verify grid, focus and external app launch; choose Adreon as Home; press Home from another app and after restart; restore stock launcher. Android firmware can restrict replacement; if Home still resolves stock, leave stock intact and collect logs. 
+- Validate wordmark at all app locations and themes, local image import/reset and persistence, another profile retaining its own background, update-in-place and previous Build 5 passing checks. Playback checks remain outstanding; this build does not add the planned Live TV or one-click playback features.

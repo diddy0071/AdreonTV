@@ -15,4 +15,14 @@
     <string name="adreon_launcher_no_apps">No other launchable apps were found.</string>
     <string name="adreon_launcher_default_unavailable">This TV does not provide a Home selection screen.</string>
     <string name="adreon_launcher_find_default">Look for Default apps or Home app in TV settings. Some TVs do not allow a different launcher.</string>
+    <string name="adreon_background_title">Profile background</string>
+    <string name="adreon_background_explanation">Choose an image from this device. It stays on this TV and replaces the current background until you reset it.</string>
+    <string name="adreon_background_choose">Choose image</string>
+    <string name="adreon_background_reset">Use original background</string>
+    <string name="adreon_background_saved">Profile background saved.</string>
+    <string name="adreon_background_reset_done">Original background restored.</string>
+    <string name="adreon_background_failed">Unable to change the background. Choose a valid image up to 24 MB.</string>
+    <string name="adreon_background_no_picker">No image picker is installed on this TV.</string>
+    <string name="adreon_launcher_refresh">Refresh apps</string>
+    <string name="adreon_launcher_not_selected">Android has not selected Adreon as Home. Check the system Home app setting.</string>
 </resources>

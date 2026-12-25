@@ -181,6 +181,7 @@ import com.nuvio.tv.domain.model.ExperienceMode
 import com.nuvio.tv.domain.model.MemberAccess
 import com.nuvio.tv.domain.model.ProfileBackgroundSelection
 import com.nuvio.tv.domain.model.resolveProfileBackgroundSelection
+import com.nuvio.tv.core.profile.LocalProfileBackgrounds
 import com.nuvio.tv.domain.model.SettingsUiStyle
 import com.nuvio.tv.domain.model.resolveAppTheme
 import com.nuvio.tv.domain.model.resolveCustomThemeColors
@@ -703,9 +704,11 @@ open class MainActivity : ComponentActivity() {
                 }
                 val highlighterEnabled = BuildConfig.IS_DEBUG_BUILD && mainUiPrefs.composeHighlighterEnabled
                 com.nuvio.tv.ui.util.RecompositionHighlighterFlag.enabled = highlighterEnabled
+                val localBackground = LocalProfileBackgrounds.observe(context, activeProfile?.id)
                 val profileBgSelection = resolveProfileBackgroundSelection(
                     profile = activeProfile,
-                    entitlements = mainUiPrefs.memberAccess.entitlements
+                    entitlements = mainUiPrefs.memberAccess.entitlements,
+                    localBackgroundUrl = localBackground
                 )
                 val profileBgCatalog by profileBackgroundRepository.catalog.collectAsState()
                 // Cache splash background in SharedPreferences so the splash

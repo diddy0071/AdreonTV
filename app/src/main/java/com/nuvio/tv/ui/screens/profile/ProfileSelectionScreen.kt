@@ -15,6 +15,15 @@ import com.nuvio.tv.ui.theme.createFocusRingStyle
 import android.graphics.Rect
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.nuvio.tv.core.profile.LocalProfileBackgrounds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -257,6 +266,31 @@ fun ProfileSelectionScreen(
     var pinOverlayState by remember { mutableStateOf<ProfilePinOverlayState?>(null) }
     var pinOverlayError by remember { mutableStateOf<String?>(null) }
     var profileActionMessage by remember { mutableStateOf<String?>(null) }
+    var backgroundDialogProfile by remember { mutableStateOf<UserProfile?>(null) }
+    var pendingBackgroundId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var backgroundBusy by remember { mutableStateOf(false) }
+    val backgroundScope = rememberCoroutineScope()
+    val onImageChosen: (android.net.Uri?) -> Unit = { uri ->
+        val id = pendingBackgroundId
+        pendingBackgroundId = null
+        if (uri != null && id != null) {
+            backgroundBusy = true
+            backgroundScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { LocalProfileBackgrounds.importImage(context, id, uri) }
+                    profileActionMessage = context.getString(R.string.adreon_background_saved)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    profileActionMessage = context.getString(R.string.adreon_background_failed)
+                } finally {
+                    backgroundBusy = false
+                }
+            }
+        }
+    }
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), onResult = onImageChosen)
+    val contentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent(), onResult = onImageChosen)
     val onProfileFocusedChange = remember(onProfileFocusChanged, onProfileThemeFocused) {
         { profile: UserProfile? ->
             focusedProfileId = profile?.id
@@ -331,9 +365,11 @@ fun ProfileSelectionScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         val overlayProfileColor = pinOverlayState?.profile?.avatarColorHex?.let(::parseProfileColor)
         val backgroundProfile = pinOverlayState?.profile ?: focusedProfile
+        val localBackground = LocalProfileBackgrounds.observe(context, backgroundProfile?.id)
         val backgroundSelection = resolveProfileBackgroundSelection(
             profile = backgroundProfile,
-            entitlements = memberAccess.entitlements
+            entitlements = memberAccess.entitlements,
+            localBackgroundUrl = localBackground
         )
         LaunchedEffect(backgroundSelection) {
             val selectedId = (backgroundSelection as? ProfileBackgroundSelection.Catalog)?.id
@@ -661,6 +697,7 @@ fun ProfileSelectionScreen(
                 onDismiss = { longPressedProfile = null },
                 title = stringResource(R.string.profile_selection_options_title),
                 width = 360.dp,
+                contentSpacing = NuvioTheme.spacing.sm,
                 suppressFirstKeyUp = suppressOptionsDialogFirstKeyUp
             ) {
                 Button(
@@ -677,6 +714,16 @@ fun ProfileSelectionScreen(
                     )
                 ) {
                     Text(stringResource(R.string.profile_edit_label))
+                }
+
+                Button(
+                    onClick = {
+                        longPressedProfile = null
+                        backgroundDialogProfile = profile
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.adreon_background_title))
                 }
 
                 if (profiles.size > 1) {
@@ -792,6 +839,55 @@ fun ProfileSelectionScreen(
                     }
                 }
             )
+        }
+
+        backgroundDialogProfile?.let { profile ->
+            val chooseFocus = remember(profile.id) { FocusRequester() }
+            LaunchedEffect(profile.id) {
+                repeat(2) { withFrameNanos { } }
+                runCatching { chooseFocus.requestFocus() }
+            }
+            NuvioDialog(
+                onDismiss = { backgroundDialogProfile = null },
+                title = stringResource(R.string.adreon_background_title),
+                subtitle = stringResource(R.string.adreon_background_explanation),
+                width = 460.dp,
+                suppressFirstKeyUp = false
+            ) {
+                Button(
+                    onClick = {
+                        backgroundDialogProfile = null
+                        pendingBackgroundId = profile.id
+                        if (runCatching { documentPicker.launch(arrayOf("image/*")) }.isFailure &&
+                            runCatching { contentPicker.launch("image/*") }.isFailure) {
+                            pendingBackgroundId = null
+                            profileActionMessage = context.getString(R.string.adreon_background_no_picker)
+                        }
+                    },
+                    enabled = !backgroundBusy,
+                    modifier = Modifier.fillMaxWidth().focusRequester(chooseFocus)
+                ) { Text(stringResource(R.string.adreon_background_choose)) }
+                Button(
+                    onClick = {
+                        backgroundDialogProfile = null
+                        backgroundBusy = true
+                        backgroundScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { LocalProfileBackgrounds.clear(context, profile.id) }
+                                profileActionMessage = context.getString(R.string.adreon_background_reset_done)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                profileActionMessage = context.getString(R.string.adreon_background_failed)
+                            } finally {
+                                backgroundBusy = false
+                            }
+                        }
+                    },
+                    enabled = !backgroundBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.adreon_background_reset)) }
+            }
         }
 
         // Delete confirmation dialog
