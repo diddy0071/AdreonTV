@@ -2,19 +2,18 @@ package com.nuvio.tv.ui.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -104,19 +103,44 @@ fun StartupSplashScreen(
             )
         }
 
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Image(
-                painter = painterResource(R.drawable.adreon_family_art),
-                contentDescription = stringResource(R.string.cd_nuvio_logo),
-                modifier = Modifier.fillMaxWidth(0.84f).fillMaxHeight(0.68f),
-                contentScale = ContentScale.Fit
-            )
-            Spacer(modifier = Modifier.height(NuvioTheme.spacing.xxl))
-            LoadingIndicator(modifier = Modifier.size(NuvioTheme.spacing.xxxl))
-        }
+        // Keep the whole approved family artwork visible, while feathering its
+        // boundary directly into the full-screen background (no picture frame).
+        Image(
+            painter = painterResource(R.drawable.adreon_family_art),
+            contentDescription = stringResource(R.string.cd_nuvio_logo),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxHeight(0.91f)
+                .aspectRatio(1.5f)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.035f to Color.White,
+                            0.965f to Color.White,
+                            1f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.025f to Color.White,
+                            0.95f to Color.White,
+                            1f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                },
+            contentScale = ContentScale.Fit
+        )
+        LoadingIndicator(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp)
+                .size(NuvioTheme.spacing.xxxl)
+        )
     }
 }

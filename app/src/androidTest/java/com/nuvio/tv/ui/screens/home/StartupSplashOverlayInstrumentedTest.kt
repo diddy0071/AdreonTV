@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.dp
@@ -61,7 +62,7 @@ class StartupSplashOverlayInstrumentedTest {
     }
 
     @Test
-    fun profileLoadingAfterLaunchUsesTheStaticWordmark() {
+    fun profileLoadingAfterLaunchShowsTheFamilyArtwork() {
         val intro = LaunchAnimationState(R.raw.splash, R.drawable.ic_splash_logo)
         intro.windowEntered.complete(Unit)
         val logo = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.cd_nuvio_logo)
@@ -83,7 +84,7 @@ class StartupSplashOverlayInstrumentedTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription(logo).assertDoesNotExist()
         compose.runOnIdle { loading = true }
-        compose.onNodeWithContentDescription(logo).assertHeightIsEqualTo(48.dp)
+        compose.onNodeWithContentDescription(logo).assertIsDisplayed()
     }
 
     @Test

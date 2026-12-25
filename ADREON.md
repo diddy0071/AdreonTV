@@ -66,3 +66,12 @@ The initial signed build had no Adreon-owned Supabase backend or device-login se
 - Home preview opens in its own Android task. The default status now reflects the actual HOME activity resolved by Android, not simply the Home role. If the role is already held but the system still resolves another launcher, open the platform Home settings. App discovery supplements package-manager queries with LauncherApps; empty lists offer a retry. Guard first focus. No manufacturer launcher is disabled.
 - NVIDIA Shield Pro regression: open Home preview; verify grid, focus and external app launch; choose Adreon as Home; press Home from another app and after restart; restore stock launcher. Android firmware can restrict replacement; if Home still resolves stock, leave stock intact and collect logs. 
 - Validate wordmark at all app locations and themes, local image import/reset and persistence, another profile retaining its own background, update-in-place and previous Build 5 passing checks. Playback checks remain outstanding; this build does not add the planned Live TV or one-click playback features.
+
+
+## v0.2.2 (versionCode 7) — Branding regression correction
+
+- Native splash and application icon assets use a feathered transparent surround, retaining the owner's original five-pet artwork. Android/Google TV may draw a system-owned icon tile or mask; the app does not control the system's decoration.
+- The in-app loading screen shows the family artwork at television scale with softened edges that blend into the existing full-screen profile background. The loading indicator is positioned separately below. Existing custom profile backgrounds and the profile selector are retained.
+- Primary regression device is now onn. 4K Pro (Google TV); retain device-adaptive hardware policies and compatibility across Android TV.
+- Live TV/IPTV, Xtream, M3U and XMLTV remain pending implementation; inherited settings are not yet the planned Adreon settings redesign.
+- Verify cold launch, profile switch, custom background readability, icons at all launcher sizes, absence of rectangular matte, all five pets, slogan and loading indicator. Native launcher chrome remains under system control.
